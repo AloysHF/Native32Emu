@@ -26,9 +26,20 @@ minifb = { workspace = true, optional = true }
 rodio = { workspace = true, optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# ZIP archive extraction for game packages. Native builds keep the crate's
-# default backends (bzip2, zstd, lzma, deflate64, …).
-zip = "9.0"
+# ZIP archive extraction for game packages. Mirrors the crate's default
+# backends minus zstd: every kept codec (bzip2, lzma, xz, deflate64, ppmd,
+# deflate, aes-crypto) is pure Rust, while zstd would compile the C libzstd
+# via zstd-sys. Game packages only use Stored/Deflate entries.
+zip = { version = "9.0", default-features = false, features = [
+    "aes-crypto",
+    "bzip2",
+    "deflate",
+    "deflate64",
+    "lzma",
+    "ppmd",
+    "time",
+    "xz",
+] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Those backends depend on C libraries that do not build under Emscripten, so
