@@ -367,6 +367,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       RUST_TARGET: armv7-unknown-linux-gnueabihf
+      GLIBC_FLOOR: "2.17"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -381,26 +382,34 @@ jobs:
         with:
           key: nightly-armhf
 
-      - name: Install ARM cross toolchain
+      - name: Install cargo-zigbuild
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - name: Install Zig
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+          # Zig via the official PyPI wheel; --break-system-packages covers
+          # image bases where pip blocks installs outside a venv.
+          pip3 install --quiet ziglang || pip3 install --quiet --break-system-packages ziglang
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Build libretro core (armhf)
-        env:
-          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
-          CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
-          AR_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-ar
-        run: cargo build -p native32emu-libretro --release --target "$RUST_TARGET"
+        run: cargo zigbuild -p native32emu-libretro --release --target "${RUST_TARGET}.${GLIBC_FLOOR}"
 
       - name: Verify and stage libretro core (armhf)
         shell: bash
         run: |
           core="target/$RUST_TARGET/release/libnative32emu.so"
-          arm-linux-gnueabihf-readelf -h "$core"
+          readelf -h "$core"
           # Hard-float ABI marker; absent from soft-float (gnueabi) builds.
-          arm-linux-gnueabihf-readelf -A "$core" | grep -i Tag_ABI_VFP_args
+          readelf -A "$core" | grep -i Tag_ABI_VFP_args
+          # glibc floor pinned at 2.17: no newer symbol version may be recorded.
+          if readelf -V "$core" | grep -qE 'GLIBC_2\.(1[8-9]|[2-9][0-9])'; then
+            echo "error: glibc symbol floor above $GLIBC_FLOOR" >&2
+            exit 1
+          fi
 
           out="libretro/native32-emu-linux-armhf"
           mkdir -p "$out"
