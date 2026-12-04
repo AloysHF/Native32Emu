@@ -5,19 +5,23 @@ name: Nightly Build
 # latest from master without waiting for a tagged version.
 #
 # Triggers:
-#   - Cron at 20:00 UTC (04:00 Beijing) every day.
+#   - Cron at 23:00 UTC (07:00 Beijing) every day.
 #   - Manual workflow_dispatch.
 #   - Every push to master (so the rolling release always reflects HEAD).
 
 on:
   schedule:
-    - cron: "0 20 * * *"
+    - cron: "0 23 * * *"
   workflow_dispatch:
   push:
     branches: [master]
 
 permissions:
   contents: write
+
+concurrency:
+  group: nightly-${{ github.repository }}
+  cancel-in-progress: true
 
 jobs:
   build:
