@@ -29,8 +29,10 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      # The Switch features only build for aarch64-unknown-linux-gnu and are
+      # compiled in the Switch jobs; enabling them here trips their target gate.
       - name: Run clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Build
         run: cargo build --workspace --release

@@ -48,6 +48,10 @@ include:
   - project: 'libretro-infrastructure/ci-templates'
     file: '/rust-webos.yml'
 
+  # Nintendo Switch 2 (libounce)
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/rust-libounce.yml'
+
 stages:
   - build-prepare
   - build-shared
@@ -136,3 +140,85 @@ libretro-build-webos-armv7a:
   extends:
     - .libretro-rust-webos-armv7a-default
     - .core-defs
+
+# Nintendo Switch 2 (libounce).
+#
+# The ci-templates job: Rust has no libounce target, so it builds for
+# aarch64-unknown-linux-gnu with devkitA64 and libounce's shared specs, links
+# the image's newlib shim for the glibc functions std expects, and rebuilds
+# std (nightly, -Z build-std) with initial-exec TLS, the only TLS libounce's
+# loader takes. A core in the family needs nothing beyond these lines.
+#
+# allow_failure until the core has been run on a console: a build here is not
+# a support claim.
+libretro-build-libounce-aarch64:
+  extends:
+    - .libretro-rust-libounce-aarch64-default
+    - .core-defs
+  allow_failure: true
+
+# Nintendo Switch 1 (libnx).
+#
+# RetroArch on Switch has no loadable core files: every <core>.nro is a
+# RetroArch build with that core statically linked, assembled from the core's
+# static library. So this job produces ${CORENAME}_libretro_libnx.a, the same
+# shape as `make platform=libnx` gives the C cores; there is no core .nro.
+# Rust has no libnx target either, so the archive is built for
+# aarch64-unknown-linux-gnu and the glibc functions std expects come from the
+# `libnx` feature (crates/*/src/newlib.rs).
+#
+# allow_failure until the archive has been linked into a RetroArch build and
+# run on a console: a build here is not a support claim.
+.libretro-rust-libnx-aarch64:
+  image: devkitpro/devkita64:20260219
+  stage: build-static
+  allow_failure: true
+  extends:
+    - .core-defs
+  script:
+    - |
+      set -euo pipefail
+      export NUMPROC=$(($(nproc)/5))
+
+      # staticlib only, so no target linker is involved: the Switch frontend
+      # links the archive into its own NRO.
+      RUSTFLAGS="-C target-cpu=cortex-a57" cargo rustc --release \
+        --target aarch64-unknown-linux-gnu -p native32emu-libretro \
+        --features libnx --crate-type staticlib -j "$NUMPROC"
+
+      lib=target/aarch64-unknown-linux-gnu/release/libnative32emu.a
+      nm="$DEVKITPRO/devkitA64/bin/aarch64-none-elf-nm"
+
+      # Everything the archive leaves undefined must come from libnx, newlib
+      # (libc, libsysbase) or libgcc; anything else would fail when RetroArch
+      # links its Switch NRO.
+      have=$(mktemp)
+      for f in "$DEVKITPRO/libnx/lib/libnx.a" \
+               "$DEVKITPRO/devkitA64/aarch64-none-elf/lib/libc.a" \
+               "$DEVKITPRO/devkitA64/aarch64-none-elf/lib/libsysbase.a" \
+               "$DEVKITPRO/devkitA64/aarch64-none-elf/lib/libm.a" \
+               "$DEVKITPRO"/devkitA64/lib/gcc/aarch64-none-elf/*/libgcc.a; do
+        "$nm" --defined-only "$f" 2>/dev/null || true
+      done | sed 's/.* //' | sort -u > "$have"
+
+      own=$(mktemp)
+      "$nm" --defined-only "$lib" | sed 's/.* //' | sort -u > "$own"
+
+      missing=$("$nm" -u "$lib" | awk '$1 == "U" { print $2 }' | sort -u \
+        | comm -23 - "$own" | comm -23 - "$have")
+      if [ -n "$missing" ]; then
+        echo "symbols libnx/newlib does not have:"
+        echo "$missing"
+        exit 1
+      fi
+
+      cp "$lib" "${CORENAME}_libretro_libnx.a"
+      ls -l "${CORENAME}_libretro_libnx.a"
+  artifacts:
+    paths:
+      - ${CORENAME}_libretro_libnx.a
+    expire_in: 10 min
+
+libretro-build-libnx-aarch64:
+  extends:
+    - .libretro-rust-libnx-aarch64

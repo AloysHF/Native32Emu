@@ -17,6 +17,11 @@ name = "native32emu"
 crate-type = ["cdylib", "staticlib"]
 path = "src/lib.rs"
 
+[features]
+# Nintendo Switch 1: glibc functions std needs, on top of libnx (src/newlib.rs).
+# Switch 2 (libounce) needs none: its build image links the same shims.
+libnx = []
+
 [dependencies]
 native32emu-core.workspace = true
 log.workspace = true
