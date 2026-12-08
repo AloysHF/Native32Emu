@@ -167,10 +167,14 @@ libretro-build-libounce-aarch64:
 # aarch64-unknown-linux-gnu and the glibc functions std expects come from the
 # `libnx` feature (crates/*/src/newlib.rs).
 #
+# The libounce image is used for its Rust: it carries libnx and devkitA64 too,
+# and its nightly with rust-src rebuilds std for the target (-Z build-std), as
+# no prebuilt aarch64-unknown-linux-gnu std is installed there.
+#
 # allow_failure until the archive has been linked into a RetroArch build and
 # run on a console: a build here is not a support claim.
 .libretro-rust-libnx-aarch64:
-  image: devkitpro/devkita64:20260219
+  image: $CI_SERVER_HOST:5050/libretro-infrastructure/libretro-build-libounce-devkitpro:latest
   stage: build-static
   allow_failure: true
   extends:
@@ -178,13 +182,14 @@ libretro-build-libounce-aarch64:
   script:
     - |
       set -euo pipefail
-      export NUMPROC=$(($(nproc)/5))
+      export NUMPROC=$(($(nproc)/5)); [ "$NUMPROC" -ge 1 ] || NUMPROC=1
 
       # staticlib only, so no target linker is involved: the Switch frontend
       # links the archive into its own NRO.
-      RUSTFLAGS="-C target-cpu=cortex-a57" cargo rustc --release \
+      RUSTFLAGS="-C target-cpu=cortex-a57" cargo +nightly rustc --release \
         --target aarch64-unknown-linux-gnu -p native32emu-libretro \
-        --features libnx --crate-type staticlib -j "$NUMPROC"
+        --features libnx --crate-type staticlib -j "$NUMPROC" \
+        -Z build-std=std,panic_abort,panic_unwind
 
       lib=target/aarch64-unknown-linux-gnu/release/libnative32emu.a
       nm="$DEVKITPRO/devkitA64/bin/aarch64-none-elf-nm"
