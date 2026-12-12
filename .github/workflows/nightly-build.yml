@@ -435,6 +435,202 @@ jobs:
           path: native32-emu-linux-armhf-libretro.tar.gz
           retention-days: 7
 
+  build-switch2:
+    name: Build (Switch 2, libounce)
+    runs-on: ubuntu-latest
+    # The libretro buildbot's libounce image: devkitA64, libounce, Rust
+    # nightly with rust-src and the newlib shim for the glibc functions std
+    # expects. The build follows ci-templates' rust-libounce.yml, which the
+    # libounce job in .gitlab-ci.yml uses; keep the two in step.
+    container:
+      image: reallibretroretroarch/libretro-build-libounce-devkitpro:latest
+      options: --user root
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Cache Rust artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          key: nightly-switch2
+
+      - name: Build libretro core
+        shell: bash
+        run: |
+          set -euo pipefail
+          export OUNCE_SHARED=1
+          source "$DEVKITPRO/switch2vars.sh"
+          export PATH="$DEVKITPRO/devkitA64/bin:$PATH"
+
+          # std asks for libgcc_s/libutil/librt/libdl/libpthread, which
+          # libounce does not ship as separate libraries; empty archives
+          # satisfy the linker.
+          stub=$(mktemp -d)
+          for lib in gcc_s util rt dl pthread; do
+            aarch64-none-elf-ar rc "$stub/lib$lib.a"
+          done
+
+          # libounce's loader only takes initial-exec TLS, and the prebuilt
+          # std uses dynamic TLS: std is rebuilt with the core.
+          flags="-C linker=aarch64-none-elf-gcc -C target-cpu=cortex-a78c -Z tls-model=initial-exec -L $stub"
+          flags="$flags -C link-arg=/opt/libounce/rust/shims/newlib_shim.o"
+          for f in $LDFLAGS; do flags="$flags -C link-arg=$f"; done
+          flags="$flags -C link-arg=-Wl,-soname,native32emu_libretro_libounce.nro"
+
+          RUSTFLAGS="$flags" cargo +nightly build -p native32emu-libretro --release \
+            --target aarch64-unknown-linux-gnu -Z build-std=std,panic_abort,panic_unwind
+
+      - name: Verify the core loads on libounce
+        shell: bash
+        run: |
+          elf=target/aarch64-unknown-linux-gnu/release/libnative32emu.so
+          if "$DEVKITPRO/devkitA64/bin/aarch64-none-elf-readelf" -rW "$elf" | grep -E 'TLSDESC|TLS_DTPMOD|TLS_DTPREL'; then
+            echo "dynamic TLS relocations left: libounce only loads initial-exec TLS"
+            exit 1
+          fi
+          nm="$DEVKITPRO/devkitA64/bin/aarch64-none-elf-nm"
+          have=$(mktemp)
+          for lib in $(find "$DEVKITPRO/libounce" "$DEVKITPRO/portlibs/switch2" \
+                        \( -name 'libounce.so*' -o -name 'libstdc++.so*' \)); do
+            "$nm" -D --defined-only "$lib" 2>/dev/null || true
+          done | sed 's/.* //;s/@.*//' | sort -u > "$have"
+          missing=$("$nm" -D --undefined-only "$elf" | sed 's/.* //;s/@.*//' | sort -u | comm -23 - "$have")
+          if [ -n "$missing" ]; then
+            echo "symbols libounce does not have:"
+            echo "$missing"
+            exit 1
+          fi
+
+      - name: Stage libretro core
+        shell: bash
+        run: |
+          out="libretro/native32-emu-switch2"
+          mkdir -p "$out"
+          "$DEVKITPRO/tools/bin/elf2nro" \
+            target/aarch64-unknown-linux-gnu/release/libnative32emu.so \
+            "$out/native32emu_libretro_libounce.nro"
+          cp crates/native32emu-libretro/native32emu_libretro.info "$out/"
+          ls -la "$out"
+
+      - name: Package libretro
+        shell: bash
+        run: |
+          cd libretro
+          tar czf ../native32-emu-switch2-libretro.tar.gz native32-emu-switch2
+          cd ..
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: native32-emu-switch2
+          path: native32-emu-switch2-libretro.tar.gz
+          retention-days: 7
+
+  build-switch1:
+    name: Build (Switch 1, libnx)
+    runs-on: ubuntu-latest
+    # RetroArch statically links each Switch 1 core into its own NRO, so the
+    # archive is linked into a RetroArch NRO here. devkitPro's image carries
+    # devkitA64, libnx and the Switch portlibs Makefile.libnx links against.
+    # Keep the archive symbol gate in sync with the libnx job in .gitlab-ci.yml.
+    container:
+      image: devkitpro/devkita64:20260219
+      options: --user root
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+
+      - name: Cache Rust artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          key: nightly-switch1
+
+      - name: Build libretro core
+        shell: bash
+        run: |
+          # staticlib only, so no target linker is involved: the Switch
+          # frontend links the archive into its own NRO.
+          RUSTFLAGS="-C target-cpu=cortex-a57" cargo rustc -p native32emu-libretro \
+            --release --target aarch64-unknown-linux-gnu --features libnx \
+            --crate-type staticlib
+
+      - name: Verify libnx/newlib have every symbol the core needs
+        shell: bash
+        run: |
+          lib=target/aarch64-unknown-linux-gnu/release/libnative32emu.a
+          nm="$DEVKITPRO/devkitA64/bin/aarch64-none-elf-nm"
+          have=$(mktemp)
+          for f in "$DEVKITPRO/libnx/lib/libnx.a" \
+                   "$DEVKITPRO/devkitA64/aarch64-none-elf/lib/libc.a" \
+                   "$DEVKITPRO/devkitA64/aarch64-none-elf/lib/libsysbase.a" \
+                   "$DEVKITPRO/devkitA64/aarch64-none-elf/lib/libm.a" \
+                   "$DEVKITPRO"/devkitA64/lib/gcc/aarch64-none-elf/*/libgcc.a; do
+            "$nm" --defined-only "$f" 2>/dev/null || true
+          done | sed 's/.* //' | sort -u > "$have"
+          own=$(mktemp)
+          "$nm" --defined-only "$lib" | sed 's/.* //' | sort -u > "$own"
+          missing=$("$nm" -u "$lib" | awk '$1 == "U" { print $2 }' | sort -u \
+            | comm -23 - "$own" | comm -23 - "$have")
+          if [ -n "$missing" ]; then
+            echo "symbols libnx/newlib does not have:"
+            echo "$missing"
+            exit 1
+          fi
+
+      - name: Fetch RetroArch source
+        shell: bash
+        run: |
+          mkdir -p retroarch
+          curl -fsSL https://github.com/libretro/RetroArch/archive/refs/tags/v1.22.2.tar.gz \
+            | tar xz -C retroarch --strip-components=1
+
+      - name: Link the core into a RetroArch NRO
+        shell: bash
+        run: |
+          # Makefile.libnx links libretro_libnx.a from the RetroArch root
+          # into retroarch_switch.nro.
+          cp target/aarch64-unknown-linux-gnu/release/libnative32emu.a \
+            retroarch/libretro_libnx.a
+          make -C retroarch -f Makefile.libnx -j"$(nproc)"
+          ls -la retroarch/retroarch_switch.nro
+
+      - name: Stage libretro core
+        shell: bash
+        run: |
+          out="libretro/native32-emu-switch1"
+          mkdir -p "$out"
+          cp retroarch/retroarch_switch.nro "$out/native32emu_libretro_libnx.nro"
+          cp crates/native32emu-libretro/native32emu_libretro.info "$out/"
+          ls -la "$out"
+
+      - name: Package libretro
+        shell: bash
+        run: |
+          cd libretro
+          tar czf ../native32-emu-switch1-libretro.tar.gz native32-emu-switch1
+          cd ..
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: native32-emu-switch1
+          path: native32-emu-switch1-libretro.tar.gz
+          retention-days: 7
+
+      - name: Upload core archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: native32-emu-switch1-archive
+          path: target/aarch64-unknown-linux-gnu/release/libnative32emu.a
+          retention-days: 7
+
   build-emulatorjs:
     name: Build EmulatorJS core
     runs-on: ubuntu-latest
@@ -487,7 +683,7 @@ jobs:
 
   release:
     name: Publish Nightly Release
-    needs: [build, build-android, build-ios, build-webos, build-armhf, build-emulatorjs]
+    needs: [build, build-android, build-ios, build-webos, build-armhf, build-switch2, build-switch1, build-emulatorjs]
     runs-on: ubuntu-latest
     steps:
       - name: Compute version metadata
@@ -531,7 +727,7 @@ jobs:
 
           - Built: $DATETIME
           - Commit: [\`$SHORT_SHA\`](https://github.com/$REPO/commit/${{ github.sha }})
-          - Platforms: Windows x86_64/i686, macOS x86_64/aarch64, Linux x86_64/aarch64/i686/armhf
+          - Platforms: Windows x86_64/i686, macOS x86_64/aarch64, Linux x86_64/aarch64/i686/armhf, Nintendo Switch 2, and Nintendo Switch 1
             (the 32-bit i686/armhf builds are libretro cores only, no standalone binary)
           - Includes the standalone emulator and the libretro core (\`*-libretro.*\`) for RetroArch
           - Android libretro core (\`native32-emu-android-libretro.tar.gz\`) with arm64-v8a, armeabi-v7a, x86 and x86_64 ABIs
