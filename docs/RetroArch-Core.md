@@ -34,6 +34,10 @@ platform-specific installation requirements:
 - [Android Libretro Core](Android-Libretro-Core.md)
 - [iOS Libretro Core](iOS-Libretro-Core.md)
 
+## Console Platforms
+
+- [Switch Libretro Core](Switch-Libretro-Core.md)
+
 ## Supported Features
 
 - Video output using the XRGB8888 pixel format
