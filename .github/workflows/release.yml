@@ -463,7 +463,12 @@ jobs:
                         \( -name 'libounce.so*' -o -name 'libstdc++.so*' \)); do
             "$nm" -D --defined-only "$lib" 2>/dev/null || true
           done | sed 's/.* //;s/@.*//' | sort -u > "$have"
-          missing=$("$nm" -D --undefined-only "$elf" | sed 's/.* //;s/@.*//' | sort -u | comm -23 - "$have")
+          # An undefined weak symbol (`w` in nm) is optional: std links
+          # __cxa_thread_atexit_impl weakly and falls back to its pthread-key
+          # destructor list when the loader leaves it unset.
+          missing=$("$nm" -D --undefined-only "$elf" \
+            | awk '$1 != "w" { print $2 }' | sed 's/@.*//' | sort -u \
+            | comm -23 - "$have")
           if [ -n "$missing" ]; then
             echo "symbols libounce does not have:"
             echo "$missing"
