@@ -1,5 +1,5 @@
 # Software Information
-display_name = "Native32 (Native32Emu)"
+display_name = "Sunplus - Native32 (Native32Emu)"
 authors = "Aloys"
 supported_extensions = "smf|sgm|zip"
 corename = "native32emu"
