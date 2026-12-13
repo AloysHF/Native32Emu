@@ -11,7 +11,7 @@ The easiest way is to download the core directly from RetroArch's built-in Onlin
 
 1. Open RetroArch
 2. Go to **Main Menu → Online Updater → Core Downloader**
-3. Find and select **Native32 (Native32Emu)**, wait for the download to complete
+3. Find and select **Sunplus - Native32 (Native32Emu)**, wait for the download to complete
 4. Go back to **Main Menu → Load Core** — the Native32 core should appear
 
 To update an installed core:

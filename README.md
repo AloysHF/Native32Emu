@@ -53,7 +53,7 @@ display settings, and all command-line options.
 
 ### RetroArch Mode
 
-Install **Native32 (Native32Emu)** from RetroArch's Core Downloader, or install
+Install **Sunplus - Native32 (Native32Emu)** from RetroArch's Core Downloader, or install
 the release files manually, then load a supported game through **Load Content**.
 Press RetroPad **Select** to return from a child game to the SMF that launched
 it; the menu reloads with its saved context, restoring the view it was on

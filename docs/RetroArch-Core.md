@@ -10,7 +10,7 @@ supported frontend features, controls, core options, and cheats.
 
 1. Open RetroArch.
 2. Go to **Main Menu > Online Updater > Core Downloader**.
-3. Select **Native32 (Native32Emu)**.
+3. Select **Sunplus - Native32 (Native32Emu)**.
 
 ### Manual Installation
 
@@ -22,7 +22,7 @@ RetroArch's `cores/` directory, and copy `native32emu_libretro.info` to its
 
 ## Loading Games
 
-1. Open RetroArch and select **Load Core > Native32 (Native32Emu)**.
+1. Open RetroArch and select **Load Core > Sunplus - Native32 (Native32Emu)**.
 2. Select **Load Content**.
 3. Choose a `.smf`, `.sgm`, or `.zip` file.
 
