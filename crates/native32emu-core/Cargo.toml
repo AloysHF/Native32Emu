@@ -19,11 +19,17 @@ crc32fast.workspace = true
 image.workspace = true
 symphonia.workspace = true
 flate2.workspace = true
-tempfile = "3"  # Temporary directory management for ZIP extraction
 
 # Only needed by the standalone front-end's audio/input code paths.
 minifb = { workspace = true, optional = true }
 rodio = { workspace = true, optional = true }
+
+[target.'cfg(not(target_os = "vita"))'.dependencies]
+# Temporary directory management for ZIP extraction. Kept off the Vita: since
+# 3.4 tempfile pulls rustix, which calls libc's dirfd - undeclared for newlib
+# targets - and does not compile there (rustix#1576). That target uses the
+# substitute in src/temp.rs instead.
+tempfile = "3"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # ZIP archive extraction for game packages. Mirrors the crate's default
