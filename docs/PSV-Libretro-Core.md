@@ -1,0 +1,113 @@
+# PS Vita Libretro Core
+
+Native32Emu builds as a libretro core for the PlayStation Vita. RetroArch on
+the Vita is statically linked: it does not load core files at runtime, so the
+CI job links the core into RetroArch itself and packages the result as a VPK.
+
+| Console | Artifact | Shape |
+|---------|----------|-------|
+| PS Vita | `native32emu_libretro.vpk` | RetroArch with Native32Emu linked in (TITLE_ID `RETROARCH`) |
+
+The nightly and release workflows ship it as
+`native32-emu-vita-libretro.tar.gz` next to `native32emu_libretro.info`.
+
+## Installation
+
+1. Download `native32emu_libretro.vpk` from the
+   [Releases](https://github.com/AloysHF/Native32Emu/releases) page.
+2. Copy it to the memory card and install it with VitaShell, or install it
+   directly in the Vita3K emulator.
+3. Start RetroArch from the LiveArea bubble and load content as usual.
+
+The VPK's TITLE_ID is `RETROARCH`. Installing another core built the same way
+would replace it; a single multi-core VPK (salamander launcher) is future
+work, not what these builds produce today.
+
+## How the build works
+
+The core targets `armv7-sony-vita-newlibeabihf`, a Rust tier-3 target: rustup
+ships no prebuilt standard library, so the build runs on a pinned nightly with
+`rust-src` and rebuilds std from source (`-Z build-std=std,panic_abort`).
+Three flags shape that build:
+
+- `-Cpanic=immediate-abort` — the console has no unwinder; panics abort
+  instead of unwinding (the pattern the rustc book documents for this
+  target).
+- `-Ctarget-feature=-neon` — the target enables NEON, which sends
+  `simd-adler32` down an armv7 NEON path that uses unstable intrinsics.
+  The scalar path is plenty for these emulators.
+- The `vita`-only temporary-directory substitute described below.
+
+The result is a `staticlib`. The job runs a symbol gate over the archive
+(every strong undefined symbol must exist in vitasdk's newlib or libgcc),
+copies it into the RetroArch tree as `libretro_vita.a`, and builds
+`Makefile.vita` with `HAVE_VITAGLES=1` — the piglet path RetroArch's own
+CI uses — which links RetroArch and the core into one `retroarch_vita.vpk`.
+
+RetroArch is pinned to commit
+[`1adb70d`](https://github.com/libretro/RetroArch/commit/1adb70d965ac23160e1c51bed0d48a52047d439c)
+("vita: compatibility updates with latest SDK"): the `v1.22.2` tag predates
+its gcc-15 cast fix and does not build against the buildbot image's
+toolchain.
+
+## Why `src/temp.rs` exists
+
+ZIP content is extracted through `tempfile`. Since 3.4, `tempfile` depends on
+`rustix`, whose libc bindings call `dirfd` unconditionally — and the `libc`
+crate never declared `dirfd` for newlib targets, so `rustix` does not compile
+for this target ([rustix#1576](https://github.com/bytecodealliance/rustix/issues/1576)).
+Rather than downgrade or patch a dependency for every platform, the core
+gates `tempfile` out of the Vita target only
+(`[target.'cfg(not(target_os = "vita"))'.dependencies]`) and provides the
+same `tempdir()`/`TempDir` surface in `crates/native32emu-core/src/temp.rs`.
+Every other platform keeps using `tempfile` unchanged; the substitute is
+compiled and unit-tested on the host through `cfg(test)`.
+
+## Known limitations
+
+- Neither the VPK nor the linked ELF has been run on a Vita or in Vita3K
+  yet. The build is verified by the symbol gate and by the link itself; the
+  console run is still to happen.
+- ZIP extraction uses `std::env::temp_dir()` (`TMPDIR`, else `/tmp`). That
+  path being writable on a real Vita has not been checked; if it is not,
+  only ZIP content loading is affected, and `src/temp.rs` is where a
+  different base directory would go.
+- `mprotect` is a no-op in this environment: JIT cores cannot run here.
+  Native32Emu is an interpreter, so it is unaffected.
+- Panics abort: there is no unwinder, so a panic ends RetroArch rather than
+  being caught.
+
+## Verification
+
+- The archive builds for `armv7-sony-vita-newlibeabihf` with std rebuilt
+  from source; `retro_api_version` and the rest of the libretro ABI are
+  exported.
+- The symbol gate passes against vitasdk's newlib, libm and libgcc: no
+  undefined strong symbol is left for the link to discover.
+- `Makefile.vita HAVE_VITAGLES=1` links RetroArch plus the core and packs
+  `retroarch_vita.vpk`; the ELF contains the Native32Emu emulation symbols.
+- All of the above was run locally against VitaSDK 2026.08 before the CI
+  job was written; CI repeats the same steps in the buildbot image.
+
+## Building locally
+
+Needs VitaSDK (with `taihen` installed for `HAVE_VITAGLES=1`) and a nightly
+Rust with `rust-src`:
+
+```bash
+export VITASDK="$HOME/vitasdk"
+export PATH="$VITASDK/bin:$PATH"
+vdpm install taihen   # once
+
+RUSTFLAGS="-Zunstable-options -Cpanic=immediate-abort -Ctarget-feature=-neon" \
+cargo +nightly rustc -p native32emu-libretro \
+  --release --target armv7-sony-vita-newlibeabihf \
+  --crate-type staticlib -Z build-std=std,panic_abort
+
+git clone https://github.com/libretro/RetroArch.git retroarch
+git -C retroarch checkout 1adb70d965ac23160e1c51bed0d48a52047d439c
+cp target/armv7-sony-vita-newlibeabihf/release/libnative32emu.a \
+  retroarch/libretro_vita.a
+make -C retroarch -f Makefile.vita HAVE_VITAGLES=1 -j"$(nproc)"
+# -> retroarch/retroarch_vita.vpk
+```

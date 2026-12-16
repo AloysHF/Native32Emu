@@ -37,6 +37,7 @@ platform-specific installation requirements:
 ## Console Platforms
 
 - [Switch Libretro Core](Switch-Libretro-Core.md)
+- [PS Vita Libretro Core](PSV-Libretro-Core.md)
 
 ## Supported Features
 
