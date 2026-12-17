@@ -14,7 +14,7 @@ const ZIP_ENTRYPOINTS: [&str; 2] = ["FHUI.smf", "NA32UI.smf"];
 ///
 /// The `TempDir` handle is returned alongside the path so the caller can keep
 /// it alive — the directory is automatically deleted when the handle is dropped.
-pub fn extract_zip(zip_path: &Path) -> Result<(tempfile::TempDir, PathBuf)> {
+pub fn extract_zip(zip_path: &Path) -> Result<(crate::temp::TempDir, PathBuf)> {
     let file = fs::File::open(zip_path)
         .with_context(|| format!("Failed to open ZIP file: {}", zip_path.display()))?;
 
@@ -22,8 +22,8 @@ pub fn extract_zip(zip_path: &Path) -> Result<(tempfile::TempDir, PathBuf)> {
         .with_context(|| format!("Failed to read ZIP archive: {}", zip_path.display()))?;
 
     // Create a temporary directory for extraction
-    let temp_dir =
-        tempfile::tempdir().context("Failed to create temporary directory for ZIP extraction")?;
+    let temp_dir = crate::temp::tempdir()
+        .context("Failed to create temporary directory for ZIP extraction")?;
     let extract_path = temp_dir.path().to_path_buf();
 
     // Extract all files from the archive
@@ -188,7 +188,7 @@ pub fn find_package_entrypoint(dir: &Path, archive_stem: Option<&str>) -> Option
 /// (keep it alive to preserve the directory) and the path to the extracted
 /// entry-point SMF file. The directory is automatically deleted when the
 /// `TempDir` is dropped.
-pub fn load_zip_game(zip_path: &Path) -> Result<(tempfile::TempDir, PathBuf)> {
+pub fn load_zip_game(zip_path: &Path) -> Result<(crate::temp::TempDir, PathBuf)> {
     log::info!("Extracting ZIP archive: {}", zip_path.display());
 
     let (temp_dir, extract_path) = extract_zip(zip_path)?;

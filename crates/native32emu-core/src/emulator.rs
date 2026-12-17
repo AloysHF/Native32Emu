@@ -82,7 +82,7 @@ pub struct Emulator {
     pub auto_skip_cutscenes: bool,
     /// Temporary directory handle for ZIP extraction. When this field is
     /// dropped (e.g. when the Emulator is dropped), the directory is deleted.
-    _temp_dir: Option<tempfile::TempDir>,
+    _temp_dir: Option<crate::temp::TempDir>,
     /// Frontend-provided save directory (e.g. RetroArch/EmulatorJS
     /// `/data/saves`). When `None`, saves live next to the content file.
     save_dir: Option<PathBuf>,

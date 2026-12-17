@@ -636,6 +636,113 @@ jobs:
           path: target/aarch64-unknown-linux-gnu/release/libnative32emu.a
           retention-days: 7
 
+  build-vita:
+    name: Build (PlayStation Vita)
+    runs-on: ubuntu-latest
+    # RetroArch on the Vita is statically linked: the archive is copied to
+    # libretro_vita.a in the RetroArch tree and Makefile.vita packs RetroArch
+    # plus the core into one VPK. The buildbot's Vita image carries vitasdk
+    # (gcc 15, newlib, taihen) - the image RetroArch's own PSVita.yml builds
+    # with. Keep the archive symbol gate in sync with release.yml.
+    container:
+      image: reallibretroretroarch/libretro-build-vita:latest-20260905
+      options: --user root
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Tier-3 target: rustup ships no prebuilt std, so a pinned nightly with
+      # rust-src rebuilds it (-Z build-std). The pin is the nightly this build
+      # was verified with; it also sets the default toolchain for the job.
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-23
+          components: rust-src
+
+      - name: Cache Rust artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          key: nightly-vita
+
+      - name: Build libretro core
+        shell: bash
+        run: |
+          # panic=immediate-abort: the console has no unwinder, and it keeps
+          # landing pads out of std. -neon takes simd-adler32 off its
+          # unstable armv7 NEON path (the target itself is +neon). src/temp.rs
+          # keeps tempfile, and with it rustix - whose dirfd gap on newlib
+          # stops it compiling - out of this target's dependency graph.
+          RUSTFLAGS="-Zunstable-options -Cpanic=immediate-abort -Ctarget-feature=-neon" \
+          cargo rustc -p native32emu-libretro \
+            --release --target armv7-sony-vita-newlibeabihf \
+            --crate-type staticlib -Z build-std=std,panic_abort
+
+      - name: Verify newlib has every symbol the core needs
+        shell: bash
+        run: |
+          lib=target/armv7-sony-vita-newlibeabihf/release/libnative32emu.a
+          nm="$VITASDK/bin/arm-vita-eabi-nm"
+          have=$(mktemp)
+          for f in "$VITASDK"/arm-vita-eabi/lib/*.a \
+                   "$VITASDK"/lib/gcc/arm-vita-eabi/*/libgcc.a; do
+            "$nm" --defined-only "$f" 2>/dev/null || true
+          done | sed 's/.* //' | sort -u > "$have"
+          own=$(mktemp)
+          "$nm" --defined-only "$lib" | sed 's/.* //' | sort -u > "$own"
+          missing=$("$nm" -u "$lib" | awk '$1 == "U" { print $2 }' | sort -u \
+            | comm -23 - "$own" | comm -23 - "$have")
+          if [ -n "$missing" ]; then
+            echo "symbols newlib/libgcc do not have:"
+            echo "$missing"
+            exit 1
+          fi
+
+      - name: Fetch RetroArch source
+        shell: bash
+        run: |
+          # Pinned to the SDK-compatibility commit (the gcc-15 cast fix and
+          # the newest-SDK signature updates): the v1.22.2 tag predates it
+          # and does not build against this image's toolchain.
+          mkdir -p retroarch
+          curl -fsSL https://github.com/libretro/RetroArch/archive/1adb70d965ac23160e1c51bed0d48a52047d439c.tar.gz \
+            | tar xz -C retroarch --strip-components=1
+
+      - name: Link the core into a RetroArch VPK
+        shell: bash
+        run: |
+          # Makefile.vita links libretro_vita.a from the RetroArch root into
+          # retroarch_vita.vpk: RetroArch and the core in a single self.
+          # HAVE_VITAGLES=1 is the piglet path RetroArch's own CI builds.
+          cp target/armv7-sony-vita-newlibeabihf/release/libnative32emu.a \
+            retroarch/libretro_vita.a
+          make -C retroarch -f Makefile.vita HAVE_VITAGLES=1 -j"$(nproc)"
+          ls -la retroarch/retroarch_vita.vpk
+
+      - name: Stage libretro core
+        shell: bash
+        run: |
+          out="libretro/native32-emu-vita"
+          mkdir -p "$out"
+          cp retroarch/retroarch_vita.vpk "$out/native32emu_libretro.vpk"
+          cp crates/native32emu-libretro/native32emu_libretro.info "$out/"
+          ls -la "$out"
+
+      - name: Package libretro
+        shell: bash
+        run: |
+          cd libretro
+          tar czf ../native32-emu-vita-libretro.tar.gz native32-emu-vita
+          cd ..
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: native32-emu-vita
+          path: native32-emu-vita-libretro.tar.gz
+          retention-days: 7
+
   build-emulatorjs:
     name: Build EmulatorJS core
     runs-on: ubuntu-latest
@@ -688,7 +795,7 @@ jobs:
 
   release:
     name: Publish Nightly Release
-    needs: [build, build-android, build-ios, build-webos, build-armhf, build-switch2, build-switch1, build-emulatorjs]
+    needs: [build, build-android, build-ios, build-webos, build-armhf, build-switch2, build-switch1, build-vita, build-emulatorjs]
     runs-on: ubuntu-latest
     steps:
       - name: Compute version metadata
@@ -732,12 +839,15 @@ jobs:
 
           - Built: $DATETIME
           - Commit: [\`$SHORT_SHA\`](https://github.com/$REPO/commit/${{ github.sha }})
-          - Platforms: Windows x86_64/i686, macOS x86_64/aarch64, Linux x86_64/aarch64/i686/armhf, Nintendo Switch 2, and Nintendo Switch 1
+          - Platforms: Windows x86_64/i686, macOS x86_64/aarch64, Linux x86_64/aarch64/i686/armhf, Nintendo Switch 2, Nintendo Switch 1,
+            and PlayStation Vita
             (the 32-bit i686/armhf builds are libretro cores only, no standalone binary)
           - Includes the standalone emulator and the libretro core (\`*-libretro.*\`) for RetroArch
           - Android libretro core (\`native32-emu-android-libretro.tar.gz\`) with arm64-v8a, armeabi-v7a, x86 and x86_64 ABIs
           - iOS libretro core (\`native32-emu-ios-libretro.tar.gz\`) for real devices (arm64) and simulators
           - webOS libretro core (\`native32-emu-webos-libretro.tar.gz\`) for ARMv7 TVs
+          - PlayStation Vita libretro core (\`native32-emu-vita-libretro.tar.gz\`): \`native32emu_libretro.vpk\`,
+            RetroArch with the core linked in (install with VitaShell)
           - EmulatorJS core (\`native32-emu-emulatorjs.zip\`): \`cores/native32emu-wasm.data\`,
             \`cores/native32emu-legacy-wasm.data\` and \`cores/reports/native32emu.json\`, ready
             to drop into EmulatorJS's \`data/\` directory
