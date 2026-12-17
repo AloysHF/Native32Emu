@@ -227,3 +227,87 @@ libretro-build-libounce-aarch64:
 libretro-build-libnx-aarch64:
   extends:
     - .libretro-rust-libnx-aarch64
+
+# PlayStation Vita.
+#
+# RetroArch on the Vita is statically linked, like Switch 1: the buildbot
+# consumes ${CORENAME}_libretro_vita.a, the same shape `make platform=vita`
+# gives the C cores, and links it into a RetroArch VPK. There is no
+# ci-templates entry for the platform (as there is none for libnx), so the
+# job is written out here.
+#
+# The image is the buildbot's own Vita image - the one RetroArch's
+# .gitlab-ci.yml builds its static cores with - carrying vitasdk (gcc 15,
+# newlib, taihen). It has no Rust: the script installs a pinned nightly
+# with rust-src, because armv7-sony-vita-newlibeabihf is tier-3 and its
+# std is rebuilt from source (-Z build-std). The flags match the GitHub
+# build-vita job: immediate-abort (no unwinder on the console) and -neon
+# (keeps simd-adler32 off its unstable armv7 NEON path). tempfile never
+# enters this target's graph - src/temp.rs stands in for it there - so
+# rustix and its dirfd gap on newlib are not part of the build.
+#
+# allow_failure until the archive has been linked into a RetroArch build and
+# run on a console: a build here is not a support claim.
+.libretro-rust-vita-armv7:
+  image: $CI_SERVER_HOST:5050/libretro-infrastructure/libretro-build-vita:latest-20260905
+  stage: build-static
+  allow_failure: true
+  extends:
+    - .core-defs
+  script:
+    - |
+      set -euo pipefail
+      export NUMPROC=$(($(nproc)/5)); [ "$NUMPROC" -ge 1 ] || NUMPROC=1
+
+      # The image ships no Rust. A pinned nightly (the one the GitHub job
+      # verified) with rust-src is installed as the default toolchain, so
+      # plain `cargo` below is that nightly - there is no `+nightly` here.
+      if ! command -v curl >/dev/null 2>&1; then
+        apt-get update
+        apt-get install -y --no-install-recommends ca-certificates curl
+      fi
+      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+        sh -s -- -y --default-toolchain nightly-2026-10-23 \
+        --profile minimal --component rust-src
+      . "$HOME/.cargo/env"
+
+      # staticlib only, so no target linker is involved: RetroArch links
+      # the archive into its own VPK.
+      RUSTFLAGS="-Zunstable-options -Cpanic=immediate-abort -Ctarget-feature=-neon" \
+      cargo rustc --release --target armv7-sony-vita-newlibeabihf \
+        -p native32emu-libretro --crate-type staticlib -j "$NUMPROC" \
+        -Z build-std=std,panic_abort
+
+      lib=target/armv7-sony-vita-newlibeabihf/release/libnative32emu.a
+      nm="$VITASDK/bin/arm-vita-eabi-nm"
+
+      # Everything the archive leaves undefined must come from vitasdk's
+      # newlib/libm or libgcc; anything else would fail when RetroArch
+      # links its Vita VPK.
+      have=$(mktemp)
+      for f in "$VITASDK"/arm-vita-eabi/lib/*.a \
+               "$VITASDK"/lib/gcc/arm-vita-eabi/*/libgcc.a; do
+        "$nm" --defined-only "$f" 2>/dev/null || true
+      done | sed 's/.* //' | sort -u > "$have"
+
+      own=$(mktemp)
+      "$nm" --defined-only "$lib" | sed 's/.* //' | sort -u > "$own"
+
+      missing=$("$nm" -u "$lib" | awk '$1 == "U" { print $2 }' | sort -u \
+        | comm -23 - "$own" | comm -23 - "$have")
+      if [ -n "$missing" ]; then
+        echo "symbols newlib/libgcc do not have:"
+        echo "$missing"
+        exit 1
+      fi
+
+      cp "$lib" "${CORENAME}_libretro_vita.a"
+      ls -l "${CORENAME}_libretro_vita.a"
+  artifacts:
+    paths:
+      - ${CORENAME}_libretro_vita.a
+    expire_in: 10 min
+
+libretro-build-vita-armv7:
+  extends:
+    - .libretro-rust-vita-armv7

@@ -11,6 +11,11 @@ CI job links the core into RetroArch itself and packages the result as a VPK.
 The nightly and release workflows ship it as
 `native32-emu-vita-libretro.tar.gz` next to `native32emu_libretro.info`.
 
+The libretro buildbot runs the same build as the `libretro-build-vita-armv7`
+job in `.gitlab-ci.yml` (`allow_failure`, like the Switch jobs), producing
+`native32emu_libretro_vita.a` — the artifact shape `make platform=vita`
+gives the C cores, for the buildbot's own packaging pipeline.
+
 ## Installation
 
 1. Download `native32emu_libretro.vpk` from the
