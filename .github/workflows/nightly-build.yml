@@ -5,8 +5,9 @@ name: Nightly Build
 # latest from master without waiting for a tagged version.
 #
 # Triggers:
-#   - Cron at 23:00 UTC (07:00 Beijing) every day.
-#   - Manual workflow_dispatch.
+#   - Cron at 23:00 UTC (07:00 Beijing) every day, skipped when the current
+#     master HEAD already has a successful push-triggered run within 24h.
+#   - Manual workflow_dispatch (always runs, as a fallback).
 #   - Every push to master (so the rolling release always reflects HEAD).
 
 on:
@@ -24,8 +25,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  precheck:
+    name: Skip scheduled run when master is already built
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+    steps:
+      - name: Check for a recent successful push build of this commit
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != "schedule" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cutoff=$(date -u -d '24 hours ago' +%s)
+          n=$(gh api "repos/$REPO/actions/workflows/nightly-build.yml/runs?branch=master&event=push&status=success&per_page=100" \
+            --jq "[.workflow_runs[] | select(.head_sha==\"$SHA\" and (.created_at | fromdateiso8601) >= $cutoff)] | length")
+          if [ "$n" -gt 0 ]; then
+            echo "A successful push build for $SHA already exists in the last 24h; skipping."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Build (${{ matrix.target }})
+    needs: precheck
+    if: needs.precheck.outputs.should_run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -162,6 +197,8 @@ jobs:
 
   build-android:
     name: Build libretro (Android)
+    needs: precheck
+    if: needs.precheck.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -238,6 +275,8 @@ jobs:
 
   build-ios:
     name: Build libretro (iOS)
+    needs: precheck
+    if: needs.precheck.outputs.should_run == 'true'
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -301,6 +340,8 @@ jobs:
 
   build-webos:
     name: Build libretro (webOS)
+    needs: precheck
+    if: needs.precheck.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     env:
       WEBOS_TOOLCHAIN_URL: https://github.com/openlgtv/buildroot-nc4/releases/latest/download/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz
@@ -368,6 +409,8 @@ jobs:
 
   build-armhf:
     name: Build libretro (Linux armhf)
+    needs: precheck
+    if: needs.precheck.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     env:
       RUST_TARGET: armv7-unknown-linux-gnueabihf
@@ -437,6 +480,8 @@ jobs:
 
   build-switch2:
     name: Build (Switch 2, libounce)
+    needs: precheck
+    if: needs.precheck.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     # The libretro buildbot's libounce image: devkitA64, libounce, Rust
     # nightly with rust-src and the newlib shim for the glibc functions std
@@ -534,6 +579,8 @@ jobs:
 
   build-switch1:
     name: Build (Switch 1, libnx)
+    needs: precheck
+    if: needs.precheck.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     # RetroArch statically links each Switch 1 core into its own NRO, so the
     # archive is linked into a RetroArch NRO here. devkitPro's image carries
@@ -638,6 +685,8 @@ jobs:
 
   build-vita:
     name: Build (PlayStation Vita)
+    needs: precheck
+    if: needs.precheck.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     # RetroArch on the Vita is statically linked: the archive is copied to
     # libretro_vita.a in the RetroArch tree and Makefile.vita packs RetroArch
@@ -745,46 +794,15 @@ jobs:
 
   build-emulatorjs:
     name: Build EmulatorJS core
+    needs: precheck
+    if: needs.precheck.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # -Zbuild-std needs nightly. Rebuilding std with panic=abort keeps wasm
-      # exception handling out of the module: Binaryen's Asyncify pass, which
-      # the fork forces on for OpenAL audio, aborts on EH instructions.
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: nightly-2026-09-10
-          targets: wasm32-unknown-emscripten
-          components: rust-src
-
-      - name: Setup Emscripten
-        uses: mymindstorm/setup-emsdk@v16
-        with:
-          version: 3.1.74
-
-      - name: Cache Rust artifacts
-        uses: swatinem/rust-cache@v2
-        with:
-          key: nightly-emulatorjs
-
-      - name: Install packaging tools
-        run: sudo apt-get update && sudo apt-get install -y p7zip-full zip
-
-      - name: Build wasm staticlib
-        run: >
-          cargo build -p native32emu-libretro
-          --target wasm32-unknown-emscripten --profile wasm-release
-          -Zbuild-std=std,panic_abort
-
-      - name: Build EmulatorJS core bundles
-        run: |
-          # Keep the RetroArch build tree out of target/: rust-cache archives
-          # target/ and restores it without .git, which breaks the checkout.
-          rm -rf target/emulatorjs-build
-          scripts/build-emulatorjs-core.sh --work-dir "$RUNNER_TEMP/emulatorjs-build"
+      - name: Build core
+        uses: ./.github/actions/build-emulatorjs-core
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -795,7 +813,8 @@ jobs:
 
   release:
     name: Publish Nightly Release
-    needs: [build, build-android, build-ios, build-webos, build-armhf, build-switch2, build-switch1, build-vita, build-emulatorjs]
+    needs: [precheck, build, build-android, build-ios, build-webos, build-armhf, build-switch2, build-switch1, build-vita, build-emulatorjs]
+    if: needs.precheck.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Compute version metadata

@@ -1,0 +1,49 @@
+name: Build EmulatorJS core
+description: Build the EmulatorJS/WASM core zip for the nightly release and Pages deployment. Requires the repository to be checked out in the caller's workspace.
+
+outputs:
+  archive:
+    description: Path of the produced EmulatorJS core zip.
+    value: out/native32-emu-emulatorjs.zip
+
+runs:
+  using: composite
+  steps:
+    # -Zbuild-std needs nightly. Rebuilding std with panic=abort keeps wasm
+    # exception handling out of the module: Binaryen's Asyncify pass aborts
+    # on EH instructions.
+    - name: Setup Rust toolchain
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: nightly-2026-09-10
+        targets: wasm32-unknown-emscripten
+        components: rust-src
+
+    - name: Setup Emscripten
+      uses: mymindstorm/setup-emsdk@v16
+      with:
+        version: 3.1.74
+
+    - name: Cache Rust artifacts
+      uses: swatinem/rust-cache@v2
+      with:
+        key: nightly-emulatorjs
+
+    - name: Install packaging tools
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y p7zip-full zip
+
+    - name: Build wasm staticlib
+      shell: bash
+      run: >
+        cargo build -p native32emu-libretro
+        --target wasm32-unknown-emscripten --profile wasm-release
+        -Zbuild-std=std,panic_abort
+
+    - name: Build EmulatorJS core bundles
+      shell: bash
+      run: |
+        # Keep the RetroArch build tree out of target/: rust-cache archives
+        # target/ and restores it without .git, which breaks the checkout.
+        rm -rf target/emulatorjs-build
+        scripts/build-emulatorjs-core.sh --work-dir "$RUNNER_TEMP/emulatorjs-build"
