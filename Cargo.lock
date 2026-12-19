@@ -1388,7 +1388,7 @@ dependencies = [
 
 [[package]]
 name = "native32emu"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1402,7 +1402,7 @@ dependencies = [
 
 [[package]]
 name = "native32emu-core"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "cargo-husky",
@@ -1422,7 +1422,7 @@ dependencies = [
 
 [[package]]
 name = "native32emu-libretro"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "log",
  "native32emu-core",
