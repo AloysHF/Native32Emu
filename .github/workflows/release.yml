@@ -767,6 +767,16 @@ jobs:
         with:
           path: artifacts
 
+      - name: Flatten artifacts
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          find artifacts -type f \( \
+            -name '*.tar.gz' -o \
+            -name '*.zip' \
+          \) -exec cp {} release-assets/ \;
+          ls -la release-assets
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
@@ -826,6 +836,6 @@ jobs:
             - `native32-emu-emulatorjs.zip` contains a drop-in
               `cores/native32emu-wasm.data`, `cores/native32emu-legacy-wasm.data`
               and `cores/reports/native32emu.json` for EmulatorJS's `data/` directory.
-          files: artifacts/**/*
+          files: release-assets/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
