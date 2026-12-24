@@ -766,7 +766,7 @@ jobs:
           # HAVE_VITAGLES=1 is the piglet path RetroArch's own CI builds.
           cp target/armv7-sony-vita-newlibeabihf/release/libnative32emu.a \
             retroarch/libretro_vita.a
-          make -C retroarch -f Makefile.vita HAVE_VITAGLES=1 -j"$(nproc)"
+          make -C retroarch -f Makefile.vita HAVE_VITAGLES=1 VITA_TITLE_ID=NATV00001 VITA_TITLE_NAME="Native32Emu RetroArch" -j"$(nproc)"
           ls -la retroarch/retroarch_vita.vpk
 
       - name: Stage libretro core
