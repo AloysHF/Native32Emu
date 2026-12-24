@@ -20,9 +20,15 @@ gives the C cores, for the buildbot's own packaging pipeline.
 
 1. Download `native32emu_libretro.vpk` from the
    [Releases](https://github.com/AloysHF/Native32Emu/releases) page.
-2. Copy it to the memory card and install it with VitaShell, or install it
-   directly in the Vita3K emulator.
-3. Start RetroArch from the LiveArea bubble and load content as usual.
+2. On a real Vita, install the Pigs In A Blanket (PIB) shader-compiler
+   modules at `ur0:data/external/libScePiglet.suprx` and
+   `ur0:data/external/libshacccg.suprx` — the
+   [PIB Configuration Tool](https://github.com/SonicMastr/PIB-Configuration-Tool/releases)
+   and ShaRKF00D both install them. Without these modules RetroArch's GL
+   video driver exits with `C2-12828-1` during startup.
+3. Copy the VPK to the memory card and install it with VitaShell, or install
+   it directly in the Vita3K emulator.
+4. Start RetroArch from the LiveArea bubble and load content as usual.
 
 The VPK's TITLE_ID is `NATV00001`, so it can be installed alongside the other
 emulator VPKs without replacing them. A single multi-core VPK (salamander
@@ -70,9 +76,12 @@ compiled and unit-tested on the host through `cfg(test)`.
 
 ## Known limitations
 
-- Neither the VPK nor the linked ELF has been run on a Vita or in Vita3K
-  yet. The build is verified by the symbol gate and by the link itself; the
-  console run is still to happen.
+- Boot and one gameplay run were verified on a real Vita (Enso 3.65 with
+  the PIB modules installed): RetroArch 1.22.2 reaches the XMB menu with the
+  core loaded and no errors in `retroarch.log`, and the game “赤刃”
+  (`EBBLADE.smf` with its `NA32SSL` data tree) loads through the statically
+  linked core, plays its intro, and reaches responsive gameplay. Other titles
+  and Vita3K were not tested.
 - ZIP extraction uses `std::env::temp_dir()` (`TMPDIR`, else `/tmp`). That
   path being writable on a real Vita has not been checked; if it is not,
   only ZIP content loading is affected, and `src/temp.rs` is where a
@@ -93,6 +102,13 @@ compiled and unit-tested on the host through `cfg(test)`.
   `retroarch_vita.vpk`; the ELF contains the Native32Emu emulation symbols.
 - All of the above was run locally against VitaSDK 2026.08 before the CI
   job was written; CI repeats the same steps in the buildbot image.
+- On a real Vita (Enso 3.65 with the PIB modules): RetroArch 1.22.2 opens
+  the XMB menu with the core loaded over the GL video driver (`vita` EGL
+  context) and leaves no `[ERROR]` line in `retroarch.log`. “赤刃” was then
+  loaded from `EACT/EBBLADE.smf`: the core logs
+  `Game loaded: .../EBBLADE.smf (320x240)`, runs at 30 Hz / 11025 Hz audio,
+  streams the `NALOGO.MPG` cutscene and the `BBSTART`/`BBMENU`/`BBPLAY10`
+  scenes, and the player sprite responds to RetroPad input.
 
 ## Building locally
 
