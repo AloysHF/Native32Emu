@@ -667,11 +667,14 @@ jobs:
       - name: Fetch RetroArch source
         shell: bash
         run: |
-          # Pinned to the SDK-compatibility commit (the gcc-15 cast fix and
-          # the newest-SDK signature updates): the v1.22.2 tag predates it
-          # and does not build against this image's toolchain.
+          # Fetch the PS Vita static-core branch of the RetroArch fork: it is
+          # based on upstream 1adb70d9 (the SDK-compatibility commit) and
+          # carries the shared static-core setup, so emulator repositories only
+          # need to generate their own header below. Rebase the fork branch
+          # onto newer RetroArch releases instead of editing every repository.
+          echo "RetroArch fork psv-static-core: $(git ls-remote https://github.com/AloysHF/RetroArch.git refs/heads/psv-static-core)"
           mkdir -p retroarch
-          curl -fsSL https://github.com/libretro/RetroArch/archive/1adb70d965ac23160e1c51bed0d48a52047d439c.tar.gz \
+          curl -fsSL https://github.com/AloysHF/RetroArch/archive/refs/heads/psv-static-core.tar.gz \
             | tar xz -C retroarch --strip-components=1
 
       - name: Link the core into a RetroArch VPK
@@ -682,9 +685,8 @@ jobs:
           # HAVE_VITAGLES=1 is the piglet path RetroArch's own CI builds.
           cp target/armv7-sony-vita-newlibeabihf/release/libnative32emu.a \
             retroarch/libretro_vita.a
-          # Apply the shared PS Vita static-core setup patch and generate
-          # the per-core game library configuration header.
-          patch -p1 -d retroarch --batch --forward < .github/psv/psv-static-core.patch
+          # Generate the per-core game library configuration header used by
+          # the fork's PS Vita static-core setup.
           cat > retroarch/psv_core_setup.h <<'EOF'
           #define PSV_CORE_GAME_DIR "ux0:/data/native32"
           #define PSV_CORE_GAME_EXTENSIONS "smf|sgm|zip"

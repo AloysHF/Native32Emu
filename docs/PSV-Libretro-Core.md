@@ -71,19 +71,20 @@ copies it into the RetroArch tree as `libretro_vita.a`, and builds
 `Makefile.vita` with `HAVE_VITAGLES=1` — the piglet path RetroArch's own
 CI uses — which links RetroArch and the core into one `retroarch_vita.vpk`.
 
-Before the build, the workflow applies the shared
-`.github/psv/psv-static-core.patch` to the pinned RetroArch tree and
-writes `retroarch/psv_core_setup.h` with this core's name, game
-directory and supported extensions. The patch adds a Vita startup hook
-that prepares the config files and scans the game directory into a
-playlist, and makes Load Content offer the built-in core when the core
-info list is empty.
+Before the build, the workflow writes `retroarch/psv_core_setup.h` with
+this core's name, game directory and supported extensions. The RetroArch
+source itself comes from the
+[`AloysHF/RetroArch` `psv-static-core` branch](https://github.com/AloysHF/RetroArch/tree/psv-static-core),
+which carries the shared Vita startup hook: it prepares the config files,
+scans the game directory into a playlist, and makes Load Content offer the
+built-in core when the core info list is empty.
 
-RetroArch is pinned to commit
+The fork branch is based on upstream commit
 [`1adb70d`](https://github.com/libretro/RetroArch/commit/1adb70d965ac23160e1c51bed0d48a52047d439c)
 ("vita: compatibility updates with latest SDK"): the `v1.22.2` tag predates
 its gcc-15 cast fix and does not build against the buildbot image's
-toolchain.
+toolchain. Rebasing the fork branch onto a newer RetroArch release does
+not require changes to this repository.
 
 ## Why `src/temp.rs` exists
 
@@ -149,12 +150,9 @@ cargo +nightly rustc -p native32emu-libretro \
   --release --target armv7-sony-vita-newlibeabihf \
   --crate-type staticlib -Z build-std=std,panic_abort
 
-git clone https://github.com/libretro/RetroArch.git retroarch
-git -C retroarch checkout 1adb70d965ac23160e1c51bed0d48a52047d439c
+git clone --branch psv-static-core --depth 1 https://github.com/AloysHF/RetroArch.git retroarch
 cp target/armv7-sony-vita-newlibeabihf/release/libnative32emu.a \
   retroarch/libretro_vita.a
-mkdir -p retroarch
-patch -p1 -d retroarch < .github/psv/psv-static-core.patch
 cat > retroarch/psv_core_setup.h <<'EOF'
 #define PSV_CORE_GAME_DIR "ux0:/data/native32"
 #define PSV_CORE_GAME_EXTENSIONS "smf|sgm|zip"
