@@ -766,6 +766,15 @@ jobs:
           # HAVE_VITAGLES=1 is the piglet path RetroArch's own CI builds.
           cp target/armv7-sony-vita-newlibeabihf/release/libnative32emu.a \
             retroarch/libretro_vita.a
+          # Apply the shared PS Vita static-core setup patch and generate
+          # the per-core game library configuration header.
+          patch -p1 -d retroarch --batch --forward < .github/psv/psv-static-core.patch
+          cat > retroarch/psv_core_setup.h <<'EOF'
+          #define PSV_CORE_GAME_DIR "ux0:/data/native32"
+          #define PSV_CORE_GAME_EXTENSIONS "smf|sgm|zip"
+          #define PSV_CORE_NAME "Native32Emu"
+          #define PSV_CORE_PLAYLIST_FILE "native32.lpl"
+          EOF
           make -C retroarch -f Makefile.vita HAVE_VITAGLES=1 VITA_TITLE_ID=NATV00001 VITA_TITLE_NAME="Native32Emu RetroArch" -j"$(nproc)"
           ls -la retroarch/retroarch_vita.vpk
 

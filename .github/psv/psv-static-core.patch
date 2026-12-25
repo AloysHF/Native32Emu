@@ -1,0 +1,368 @@
+--- a/frontend/drivers/platform_psp.c
++++ b/frontend/drivers/platform_psp.c
+@@ -59,6 +59,13 @@
+ #include "../../retroarch.h"
+ #include "../../verbosity.h"
+ 
++#ifdef VITA
++#include <stdio.h>
++#include <stdlib.h>
++#include <lists/dir_list.h>
++#include "../../psv_core_setup.h"
++#endif
++
+ #if !defined(IS_SALAMANDER) && defined(HAVE_NETWORKING)
+ #include "../../network/netplay/netplay.h"
+ #endif
+@@ -84,6 +91,330 @@
+ static char eboot_path[512]             = {0};
+ static char user_path[512]              = {0};
+ static enum frontend_fork psp_fork_mode = FRONTEND_FORK_NONE;
++
++
++#ifdef VITA
++static bool psv_cfg_line_matches_key(const char *line, size_t len,
++      const char *key)
++{
++   size_t i = 0;
++   size_t k = strlen(key);
++   while (i < len && (line[i] == ' ' || line[i] == '\t'))
++      i++;
++   if (i + k > len || memcmp(line + i, key, k) != 0)
++      return false;
++   i += k;
++   while (i < len && (line[i] == ' ' || line[i] == '\t'))
++      i++;
++   return (i < len && line[i] == '=');
++}
++
++static void psv_cfg_ensure_lines(const char *path,
++      const char *const *keys, const char *const *values, size_t count)
++{
++   FILE *f = fopen(path, "rb");
++   char *src = NULL;
++   char *dst = NULL;
++   size_t src_len = 0;
++   size_t out_len = 0;
++   size_t cap;
++   size_t i;
++   bool done[8] = {false};
++
++   if (count > 8)
++      count = 8;
++
++   if (f)
++   {
++      long size;
++      if (fseek(f, 0, SEEK_END) == 0 && (size = ftell(f)) >= 0)
++      {
++         src_len = (size_t)size;
++         if (src_len > 0)
++         {
++            src = (char*)malloc(src_len + 1);
++            if (src)
++            {
++               rewind(f);
++               if (fread(src, 1, src_len, f) != src_len)
++               {
++                  free(src);
++                  src = NULL;
++                  src_len = 0;
++               }
++               else
++                  src[src_len] = '\0';
++            }
++         }
++      }
++      fclose(f);
++   }
++
++   cap = src_len + (count + 1) * 160 + 64;
++   dst = (char*)malloc(cap);
++   if (!dst)
++   {
++      free(src);
++      return;
++   }
++
++   if (src && src_len > 0)
++   {
++      const char *p = src;
++      const char *end = src + src_len;
++      while (p < end)
++      {
++         const char *nl = (const char*)memchr(p, '\n', (size_t)(end - p));
++         size_t ll = nl ? (size_t)(nl - p + 1) : (size_t)(end - p);
++         size_t text_len = nl ? ll - 1 : ll;
++         bool matched = false;
++         if (text_len && p[text_len - 1] == '\r')
++            text_len--;
++         for (i = 0; i < count; i++)
++         {
++            if (!done[i] && psv_cfg_line_matches_key(p, text_len, keys[i]))
++            {
++               size_t vl = strlen(values[i]);
++               if (out_len + vl + 1 < cap)
++               {
++                  memcpy(dst + out_len, values[i], vl);
++                  out_len += vl;
++                  dst[out_len++] = '\n';
++               }
++               done[i] = true;
++               matched = true;
++               break;
++            }
++         }
++         if (!matched && out_len + ll + 1 < cap)
++         {
++            memcpy(dst + out_len, p, ll);
++            out_len += ll;
++            if (!nl)
++               dst[out_len++] = '\n';
++         }
++         p += ll;
++      }
++      if (out_len > 0 && dst[out_len - 1] != '\n' && out_len + 1 < cap)
++         dst[out_len++] = '\n';
++   }
++   for (i = 0; i < count; i++)
++   {
++      if (!done[i])
++      {
++         size_t vl = strlen(values[i]);
++         if (out_len + vl + 1 < cap)
++         {
++            memcpy(dst + out_len, values[i], vl);
++            out_len += vl;
++            dst[out_len++] = '\n';
++         }
++      }
++   }
++
++   f = fopen(path, "wb");
++   if (f)
++   {
++      fwrite(dst, 1, out_len, f);
++      fclose(f);
++   }
++   free(dst);
++   free(src);
++}
++
++static void psv_json_write_string(FILE *f, const char *s)
++{
++   fputc('"', f);
++   for (; s && *s; s++)
++   {
++      unsigned char c = (unsigned char)*s;
++      if (c == '"' || c == '\\')
++      {
++         fputc('\\', f);
++         fputc(c, f);
++      }
++      else if (c == '\n')
++         fputs("\\n", f);
++      else if (c == '\r')
++         fputs("\\r", f);
++      else if (c == '\t')
++         fputs("\\t", f);
++      else if (c >= 0x20)
++         fputc(c, f);
++   }
++   fputc('"', f);
++}
++
++static void psv_copy_string(char *dst, size_t dst_len, const char *src)
++{
++   size_t i = 0;
++   if (!dst_len)
++      return;
++   if (src)
++   {
++      while (src[i] && i + 1 < dst_len)
++      {
++         dst[i] = src[i];
++         i++;
++      }
++   }
++   dst[i] = '\0';
++}
++
++static void psv_playlist_label(const char *rel, char *out, size_t out_len)
++{
++   const char *slash;
++   size_t n;
++   if (!out_len)
++      return;
++   if (!rel || !*rel)
++   {
++      psv_copy_string(out, out_len, "Game");
++      return;
++   }
++   slash = strchr(rel, '/');
++   if (slash)
++      n = (size_t)(slash - rel);
++   else
++   {
++      const char *dot = strrchr(rel, '.');
++      n = dot ? (size_t)(dot - rel) : strlen(rel);
++   }
++   while (n > 0 && (rel[n - 1] == ' ' || rel[n - 1] == '\t'))
++      n--;
++   if (n >= out_len)
++      n = out_len - 1;
++   if (n == 0)
++   {
++      psv_copy_string(out, out_len, "Game");
++      return;
++   }
++   memcpy(out, rel, n);
++   out[n] = '\0';
++}
++
++static void psv_core_prepare_config(void)
++{
++   static const char *const cfg_keys[] = {
++      "video_driver",
++      "always_reload_core_on_run_content",
++      "libretro_path"
++   };
++   static const char *const cfg_vals[] = {
++      "video_driver = \"gl\"",
++      "always_reload_core_on_run_content = \"false\"",
++      "libretro_path = \"builtin\""
++   };
++   static const char *const sal_keys[] = { "libretro_path" };
++   static const char *const sal_vals[] = { "libretro_path = \"app0:/builtin\"" };
++   char config_dir[PATH_MAX_LENGTH];
++   char salamander_path[PATH_MAX_LENGTH];
++
++   if (!g_defaults.path_config[0])
++      return;
++
++   fill_pathname_parent_dir(config_dir, g_defaults.path_config,
++         sizeof(config_dir));
++   if (config_dir[0] && !path_is_directory(config_dir))
++      path_mkdir(config_dir);
++
++   psv_cfg_ensure_lines(g_defaults.path_config, cfg_keys, cfg_vals, 3);
++
++   fill_pathname_resolve_relative(salamander_path, g_defaults.path_config,
++         FILE_PATH_SALAMANDER_CONFIG, sizeof(salamander_path));
++   psv_cfg_ensure_lines(salamander_path, sal_keys, sal_vals, 1);
++}
++
++static void psv_core_scan_games(void)
++{
++   char playlist_path[PATH_MAX_LENGTH];
++   struct string_list *list;
++   FILE *f;
++   size_t i;
++   size_t root_len = strlen(PSV_CORE_GAME_DIR);
++   size_t entries = 0;
++   bool first = true;
++
++   path_mkdir(PSV_CORE_GAME_DIR);
++
++   if (!g_defaults.dirs[DEFAULT_DIR_PLAYLIST][0])
++      return;
++   path_mkdir(g_defaults.dirs[DEFAULT_DIR_PLAYLIST]);
++
++   fill_pathname_join(playlist_path, g_defaults.dirs[DEFAULT_DIR_PLAYLIST],
++         PSV_CORE_PLAYLIST_FILE, sizeof(playlist_path));
++
++   list = dir_list_new(PSV_CORE_GAME_DIR, PSV_CORE_GAME_EXTENSIONS,
++         false, false, false, true);
++   if (!list || list->size == 0)
++   {
++      if (list)
++         dir_list_free(list);
++      remove(playlist_path);
++      return;
++   }
++
++   f = fopen(playlist_path, "wb");
++   if (!f)
++   {
++      dir_list_free(list);
++      return;
++   }
++
++   fputs("{\n   \"version\": \"1.5\",\n"
++         "   \"default_core_path\": \"builtin\",\n"
++         "   \"default_core_name\": ", f);
++   psv_json_write_string(f, PSV_CORE_NAME);
++   fputs(",\n   \"label_display_mode\": 0,\n"
++         "   \"right_thumbnail_mode\": 0,\n"
++         "   \"left_thumbnail_mode\": 0,\n"
++         "   \"sort_mode\": 0,\n"
++         "   \"items\": [\n", f);
++
++   for (i = 0; i < list->size; i++)
++   {
++      const char *full = list->elems[i].data;
++      const char *rel;
++      char label[256];
++
++      if (!full || !*full)
++         continue;
++
++      rel = full;
++      if (strncmp(full, PSV_CORE_GAME_DIR, root_len) == 0)
++      {
++         rel = full + root_len;
++         while (*rel == '/' || *rel == '\\')
++            rel++;
++      }
++      psv_playlist_label(rel, label, sizeof(label));
++
++      if (!first)
++         fputs(",\n", f);
++      first = false;
++      entries++;
++
++      fputs("      {\n         \"path\": ", f);
++      psv_json_write_string(f, full);
++      fputs(",\n         \"label\": ", f);
++      psv_json_write_string(f, label);
++      fputs(",\n         \"core_path\": \"builtin\",\n"
++            "         \"core_name\": ", f);
++      psv_json_write_string(f, PSV_CORE_NAME);
++      fputs(",\n         \"crc32\": \"00000000|00000000\",\n"
++            "         \"db_name\": ", f);
++      psv_json_write_string(f, PSV_CORE_PLAYLIST_FILE);
++      fputs("\n      }", f);
++   }
++
++   fputs("\n   ]\n}\n", f);
++   fclose(f);
++   dir_list_free(list);
++
++   RARCH_LOG("[PS Vita] Scanned \"%s\": %u game(s) in \"%s\".\n",
++         PSV_CORE_GAME_DIR, (unsigned)entries, playlist_path);
++}
++#endif
+ 
+ static void frontend_psp_get_env_settings(int *argc, char *argv[],
+       void *args, void *params_data)
+@@ -138,6 +469,9 @@
+       sizeof(g_defaults.dirs[DEFAULT_DIR_CONTENT_HISTORY]));
+    fill_pathname_join(g_defaults.path_config, user_path, FILE_PATH_MAIN_CONFIG,
+       sizeof(g_defaults.path_config));
++
++   psv_core_prepare_config();
++   psv_core_scan_games();
+ #else
+    strlcpy(eboot_path, argv[0], sizeof(eboot_path));
+    /* for PSP, use uppercase directories, and no trailing slashes
+--- a/menu/menu_displaylist.c
++++ b/menu/menu_displaylist.c
+@@ -1983,7 +1983,7 @@
+        * at runtime define LOAD_WITHOUT_CORE_INFO to skip
+        * this check, since refusing the running core would
+        * leave no options at all. */
+-#if !defined(LOAD_WITHOUT_CORE_INFO)
++#if !defined(LOAD_WITHOUT_CORE_INFO) && !defined(VITA)
+       char exts[16];
+       if (  !frontend_driver_get_core_extension(exts, sizeof(exts))
+           || !*exts)

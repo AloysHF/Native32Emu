@@ -18,21 +18,37 @@ gives the C cores, for the buildbot's own packaging pipeline.
 
 ## Installation
 
-1. Download `native32emu_libretro.vpk` from the
-   [Releases](https://github.com/AloysHF/Native32Emu/releases) page.
-2. On a real Vita, install the Pigs In A Blanket (PIB) shader-compiler
+1. On a real Vita, install the Pigs In A Blanket (PIB) shader-compiler
    modules at `ur0:data/external/libScePiglet.suprx` and
    `ur0:data/external/libshacccg.suprx` — the
    [PIB Configuration Tool](https://github.com/SonicMastr/PIB-Configuration-Tool/releases)
    and ShaRKF00D both install them. Without these modules RetroArch's GL
    video driver exits with `C2-12828-1` during startup.
-3. Copy the VPK to the memory card and install it with VitaShell, or install
-   it directly in the Vita3K emulator.
-4. Start RetroArch from the LiveArea bubble and load content as usual.
+2. Download `native32emu_libretro.vpk` from the
+   [Releases](https://github.com/AloysHF/Native32Emu/releases) page, copy it to the
+   memory card and install it with VitaShell.
+3. Put each game in its own subfolder under `ux0:data/native32/`,
+   keeping the layout the core expects — for example
+   `ux0:data/native32/ChiRen/EACT/EBBLADE.smf` together with
+   `ux0:data/native32/ChiRen/NA32SSL/...`. Launching RetroArch once also
+   creates the folder. Supported extensions: `smf|sgm|zip`.
+4. Start RetroArch from the LiveArea bubble. On every startup it ensures the
+   needed settings in `ux0:data/retroarch/retroarch.cfg`
+   (`video_driver = "gl"`, `always_reload_core_on_run_content = "false"`,
+   `libretro_path = "builtin"`), creates
+   `ux0:data/retroarch/retroarch-salamander.cfg`, and scans `ux0:data/native32/` into
+   the playlist `ux0:data/retroarch/playlists/native32.lpl`.
+5. Open **Playlists -> native32** and choose a game, or use **Load Content**
+   to browse to the game file directly; the built-in core is used
+   automatically.
 
 The VPK's TITLE_ID is `NATV00001`, so it can be installed alongside the other
 emulator VPKs without replacing them. A single multi-core VPK (salamander
 launcher) is future work, not what these builds produce today.
+
+To add more games later, copy them into `ux0:data/native32/` and restart RetroArch: the
+startup scan refreshes the playlist automatically, with no config file or
+playlist JSON to edit.
 
 ## How the build works
 
@@ -54,6 +70,14 @@ The result is a `staticlib`. The job runs a symbol gate over the archive
 copies it into the RetroArch tree as `libretro_vita.a`, and builds
 `Makefile.vita` with `HAVE_VITAGLES=1` — the piglet path RetroArch's own
 CI uses — which links RetroArch and the core into one `retroarch_vita.vpk`.
+
+Before the build, the workflow applies the shared
+`.github/psv/psv-static-core.patch` to the pinned RetroArch tree and
+writes `retroarch/psv_core_setup.h` with this core's name, game
+directory and supported extensions. The patch adds a Vita startup hook
+that prepares the config files and scans the game directory into a
+playlist, and makes Load Content offer the built-in core when the core
+info list is empty.
 
 RetroArch is pinned to commit
 [`1adb70d`](https://github.com/libretro/RetroArch/commit/1adb70d965ac23160e1c51bed0d48a52047d439c)
@@ -129,6 +153,14 @@ git clone https://github.com/libretro/RetroArch.git retroarch
 git -C retroarch checkout 1adb70d965ac23160e1c51bed0d48a52047d439c
 cp target/armv7-sony-vita-newlibeabihf/release/libnative32emu.a \
   retroarch/libretro_vita.a
+mkdir -p retroarch
+patch -p1 -d retroarch < .github/psv/psv-static-core.patch
+cat > retroarch/psv_core_setup.h <<'EOF'
+#define PSV_CORE_GAME_DIR "ux0:/data/native32"
+#define PSV_CORE_GAME_EXTENSIONS "smf|sgm|zip"
+#define PSV_CORE_NAME "Native32Emu"
+#define PSV_CORE_PLAYLIST_FILE "native32.lpl"
+EOF
 make -C retroarch -f Makefile.vita HAVE_VITAGLES=1 VITA_TITLE_ID=NATV00001 VITA_TITLE_NAME="Native32Emu RetroArch" -j"$(nproc)"
 # -> retroarch/retroarch_vita.vpk
 ```
