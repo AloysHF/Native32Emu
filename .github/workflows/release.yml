@@ -688,10 +688,10 @@ jobs:
           # Generate the per-core game library configuration header used by
           # the fork's PS Vita static-core setup.
           cat > retroarch/psv_core_setup.h <<'EOF'
-          #define PSV_CORE_GAME_DIR "ux0:/data/native32"
+          #define PSV_CORE_GAME_DIR "ux0:/retrovita/roms/native32emu"
           #define PSV_CORE_GAME_EXTENSIONS "smf|sgm|zip"
           #define PSV_CORE_NAME "Native32Emu"
-          #define PSV_CORE_PLAYLIST_FILE "native32.lpl"
+          #define PSV_CORE_PLAYLIST_FILE "native32emu.lpl"
           EOF
           cp res/logo_psv.png retroarch/pkg/vita/assets/ICON0.PNG
           make -C retroarch -f Makefile.vita HAVE_VITAGLES=1 VITA_TITLE_ID=NATV00001 VITA_TITLE_NAME="Native32Emu RetroArch" -j"$(nproc)"
