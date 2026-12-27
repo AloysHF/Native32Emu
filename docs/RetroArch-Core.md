@@ -20,6 +20,18 @@ Download the core from the
 RetroArch's `cores/` directory, and copy `native32emu_libretro.info` to its
 `info/` directory.
 
+To build the core from source (requires [Rust](https://www.rust-lang.org/tools/install), stable):
+
+```bash
+cargo build -p native32emu-libretro --release
+```
+
+Cargo names the cdylib after its lib target, so this produces `native32emu.dll`
+on Windows (`libnative32emu.so` on Linux, `libnative32emu.dylib` on macOS) under
+`target/release/`. RetroArch expects the core file to be named
+`native32emu_libretro.<ext>`, so rename it accordingly before dropping it into
+RetroArch's `cores/` directory.
+
 ## Loading Games
 
 1. Open RetroArch and select **Load Core > Sunplus - Native32 (Native32Emu)**.
