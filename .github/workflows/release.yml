@@ -24,12 +24,6 @@ jobs:
             target: i686-unknown-linux-gnu
             artifact: native32-emu-linux-i686
             libretro_only: true
-          - platform: macos-latest
-            target: x86_64-apple-darwin
-            artifact: native32-emu-macos-x86_64
-          - platform: macos-latest
-            target: aarch64-apple-darwin
-            artifact: native32-emu-macos-aarch64
           - platform: windows-latest
             target: x86_64-pc-windows-msvc
             artifact: native32-emu-windows-x86_64
@@ -91,7 +85,7 @@ jobs:
               break
             fi
           done
-          cp crates/native32emu-libretro/native32emu_libretro.info "$out/native32emu_libretro.info"
+          cp crates/native32emu-libretro/native32emu_libretro.info "$out/"
           ls -la "$out"
 
       - name: Package (Unix)
@@ -207,8 +201,8 @@ jobs:
           name: native32-emu-android
           path: native32-emu-android-libretro.tar.gz
 
-  build-ios:
-    name: Build libretro (iOS)
+  build-macos:
+    name: Build (macOS + iOS)
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -217,12 +211,58 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios,x86_64-apple-ios,aarch64-apple-ios-sim
+          targets: x86_64-apple-darwin,aarch64-apple-darwin,aarch64-apple-ios,x86_64-apple-ios,aarch64-apple-ios-sim
 
       - name: Cache Rust artifacts
         uses: swatinem/rust-cache@v2
         with:
-          key: ios
+          key: release-macos
+
+      # macOS desktop (x86_64 + aarch64) shares this single runner with the
+      # iOS core: GitHub-hosted macOS jobs have a small per-account concurrency
+      # cap, so one run must not fan out three separate macOS jobs.
+      - name: Build standalone (x86_64-apple-darwin)
+        run: cargo build -p native32emu --release --target x86_64-apple-darwin
+
+      - name: Build standalone (aarch64-apple-darwin)
+        run: cargo build -p native32emu --release --target aarch64-apple-darwin
+
+      - name: Build libretro core (x86_64-apple-darwin)
+        run: cargo build -p native32emu-libretro --release --target x86_64-apple-darwin
+
+      - name: Build libretro core (aarch64-apple-darwin)
+        run: cargo build -p native32emu-libretro --release --target aarch64-apple-darwin
+
+      - name: Stage and package macOS artifacts
+        shell: bash
+        run: |
+          for pair in "x86_64-apple-darwin:native32-emu-macos-x86_64" "aarch64-apple-darwin:native32-emu-macos-aarch64"; do
+            target="${pair%%:*}"; artifact="${pair##*:}"
+            rel="target/$target/release"
+            out="libretro/$artifact"
+            mkdir -p "$out"
+            cp "$rel/libnative32emu.dylib" "$out/native32emu_libretro.dylib"
+            cp crates/native32emu-libretro/native32emu_libretro.info "$out/"
+            tar -C libretro -czf "$artifact-libretro.tar.gz" "$artifact"
+            tar -C "$rel" -czf "$artifact.tar.gz" native32-emu
+          done
+          ls -la *.tar.gz
+
+      - name: Upload macOS artifact (x86_64)
+        uses: actions/upload-artifact@v7
+        with:
+          name: native32-emu-macos-x86_64
+          path: |
+            native32-emu-macos-x86_64.tar.gz
+            native32-emu-macos-x86_64-libretro.tar.gz
+
+      - name: Upload macOS artifact (aarch64)
+        uses: actions/upload-artifact@v7
+        with:
+          name: native32-emu-macos-aarch64
+          path: |
+            native32-emu-macos-aarch64.tar.gz
+            native32-emu-macos-aarch64-libretro.tar.gz
 
       - name: Build libretro core (arm64 for real devices)
         run: |
@@ -770,7 +810,7 @@ jobs:
 
   release:
     name: Create Release
-    needs: [build, build-android, build-ios, build-webos, build-armhf, build-switch2, build-switch1, build-vita, build-emulatorjs]
+    needs: [build, build-android, build-macos, build-webos, build-armhf, build-switch2, build-switch1, build-vita, build-emulatorjs]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     steps:
