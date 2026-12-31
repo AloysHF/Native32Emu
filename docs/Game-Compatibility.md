@@ -2,6 +2,19 @@
 
 All 84 Native32 games in the test suite load and run without fatal errors. Each game was tested by launching the emulator, loading the ROM, running for 5 seconds, and checking for panics or crashes.
 
+Game resources can be downloaded from [Baidu Netdisk](https://pan.baidu.com/s/1CuNeJe-RKXG_E-LhdI5ldg?pwd=aloy).
+
+| Category | Count | Status |
+|----------|-------|--------|
+| Main Menu | 1 | ✅ Pass |
+| EACT (Action) | 11 | ✅ Pass |
+| EELA (Educational) | 32 | ✅ Pass |
+| EPOP (Hot/Featured) | 9 | ✅ Pass |
+| EPUZ (Puzzle) | 24 | ✅ Pass |
+| ESPG (Sport) | 3 | ✅ Pass |
+| ETAB (Chess/Board) | 4 | ✅ Pass |
+| **Total** | **84** | **✅ All Passed** |
+
 ## Main Menu (1 game)
 
 | # | 游戏名 | 英文名 | 文件名 | 图片 | 游戏介绍 |状态|

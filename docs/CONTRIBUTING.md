@@ -22,3 +22,21 @@
 Check the [open issues](https://github.com/AloysHF/Native32Emu/issues) for tasks labeled `good first issue` or `help wanted`. If you have questions, feel free to open a discussion issue.
 
 To understand the Native32 game file formats (`.smf`, `.SSL`, `.dat`, `.mpg`, `.ssl_sav`) and their relationships, see [Game File Formats](Game-File-Formats.md).
+
+## Testing
+
+Run the unit tests:
+
+```bash
+cargo test --workspace
+```
+
+There is also a smoke test that loads every available game, runs it for a number
+of frames, and checks that the emulator neither panics nor produces a blank
+frame. It needs the (non-distributed) game assets, so it is `#[ignore]`d by
+default and run on demand:
+
+```bash
+# Uses <repo>/tmp/native32_game by default, or set NATIVE32_GAME_DIR
+cargo test -p native32emu-core --test smoke -- --ignored --nocapture
+```
