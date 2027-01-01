@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 native32emu-core = { workspace = true, features = ["standalone"] }
+emu-shell = { workspace = true }
 anyhow.workspace = true
 log.workspace = true
 clap.workspace = true

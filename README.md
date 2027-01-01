@@ -41,7 +41,13 @@ Native32 is a game format developed by Sunplus for DVD player and TV chipsets (c
 ### Standalone Mode
 
 Download the latest binary from the
-[Releases](https://github.com/AloysHF/Native32Emu/releases) page and run:
+[Releases](https://github.com/AloysHF/Native32Emu/releases) page.
+
+Running `native32-emu` without any arguments opens a GUI launcher (pick a
+`.smf`, `.sgm`, or `.zip` game file, or drag it in; preview and copy the
+equivalent command line, and add extra CLI arguments via a picker with
+completions and live validation). Passing any argument keeps the command-line
+behaviour below unchanged.
 
 ```bash
 native32-emu path/to/game.smf

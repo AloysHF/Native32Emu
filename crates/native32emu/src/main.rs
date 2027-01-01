@@ -4,6 +4,7 @@
 // argument parsing, keyboard/gamepad input and the optional on-screen overlay.
 // It is only compiled when the "standalone" feature is enabled.
 
+mod launcher;
 mod standalone;
 
 use std::time::{Duration, Instant};
@@ -89,6 +90,16 @@ mod screen {
 }
 
 fn main() -> Result<()> {
+    // Bare executable (for example a Windows double-click) opens the shared
+    // launcher instead of printing a CLI error into a console that vanishes.
+    // Any argument keeps the existing command-line behaviour unchanged.
+    if std::env::args_os().len() == 1 {
+        return launcher::run();
+    }
+    run_cli()
+}
+
+fn run_cli() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
         .format_timestamp_millis()
         .init();
